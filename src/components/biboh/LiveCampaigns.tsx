@@ -1,6 +1,7 @@
 
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { CalendarDays, Plus, Users } from "lucide-react"
 import { useApp, dict, type TKey } from "@/lib/i18n"
 import { useAuth } from "@/lib/auth"
@@ -31,7 +32,12 @@ function LiveCampaignCard({ c }: { c: CampaignListRow }) {
   const { t, lang } = useApp()
   const isDraft = c.status === "draft"
   return (
-    <article className="rounded-2xl border bg-card p-5 shadow-soft">
+    <Link
+      to="/campaigns/$id"
+      params={{ id: c.id }}
+      className="block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <article className="rounded-2xl border bg-card p-5 shadow-soft hover:border-primary/60">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-muted-foreground">
@@ -78,7 +84,8 @@ function LiveCampaignCard({ c }: { c: CampaignListRow }) {
           </span>
         </div>
       </dl>
-    </article>
+      </article>
+    </Link>
   )
 }
 

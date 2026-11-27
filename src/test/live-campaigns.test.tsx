@@ -21,7 +21,17 @@ vi.mock("@/lib/campaigns-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/campaigns-api")>()
   return { ...actual, fetchBrandCampaigns: m.fetchBrandCampaigns }
 })
-
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>()
+  return {
+    ...actual,
+    Link: ({ children, to, params, ...rest }: any) => (
+      <a href={String(to).replace("$id", params?.id ?? "")} {...rest}>
+        {children}
+      </a>
+    ),
+  }
+})
 import { LiveCampaigns } from "@/components/biboh/LiveCampaigns"
 
 function setup(lang: "en" | "sw" = "en") {
@@ -131,5 +141,14 @@ describe("LiveCampaigns", () => {
     expect(await screen.findByText("Zuri Launch")).toBeTruthy()
     expect(screen.getByText("Kuunda kampeni kunakuja hivi karibuni")).toBeTruthy()
     expect(screen.getByText("Nyingine")).toBeTruthy()
+  })
+  
+  it("links each card to its campaign detail page", async () => {
+    m.getMyBrandId.mockResolvedValue("b1")
+    m.fetchBrandCampaigns.mockResolvedValue(rows)
+    setup()
+
+    const title = await screen.findByText("Zuri Launch")
+    expect(title.closest("a")?.getAttribute("href")).toBe("/campaigns/c1")
   })
 })
