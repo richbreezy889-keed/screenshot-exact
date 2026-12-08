@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus } from "lucide-react"
 import { useApp, dict, type TKey } from "@/lib/i18n"
@@ -8,6 +8,7 @@ import {
   WalletFailure,
   createBrandWith,
   fetchBrandDeposits,
+  fetchWalletOverview,
   fetchWalletStatement,
   fetchWalletSummary,
   getMyBrandId,
@@ -56,6 +57,26 @@ function Signed({ value }: { value: number }) {
   )
 }
 
+function StatCard({
+  label,
+  help,
+  value,
+}: {
+  label: string
+  help: ReactNode
+  value: number | undefined
+}) {
+  return (
+    <div className="min-w-0 rounded-2xl border bg-card p-5 shadow-soft">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-3 font-display text-xl font-bold sm:text-2xl">
+        {value === undefined ? "-" : <MoneyText value={value} smallPrefix />}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">{help}</p>
+    </div>
+  )
+}
+
 export function LiveWallet() {
   const { t, lang } = useApp()
   const { user } = useAuth()
@@ -87,6 +108,12 @@ export function LiveWallet() {
     enabled: !!brandId,
     retry: 1,
     queryFn: () => fetchBrandDeposits(getSupabase(), brandId as string),
+  })
+  const overviewQ = useQuery({
+    queryKey: ["wallet", "overview", brandId],
+    enabled: !!brandId,
+    retry: 1,
+    queryFn: () => fetchWalletOverview(getSupabase(), brandId as string),
   })
 
   const [brandName, setBrandName] = useState("")
@@ -167,11 +194,12 @@ export function LiveWallet() {
     )
   }
 
-  const failed = summaryQ.error ?? statementQ.error ?? depositsQ.error
+  const failed = summaryQ.error ?? statementQ.error ?? depositsQ.error ?? overviewQ.error
   const retryAll = () => {
     void summaryQ.refetch()
     void statementQ.refetch()
     void depositsQ.refetch()
+    void overviewQ.refetch()
   }
   const statement = statementQ.data ?? []
   const deposits = depositsQ.data ?? []
@@ -189,11 +217,30 @@ export function LiveWallet() {
         </Panel>
       )}
 
-      <div className="rounded-2xl border border-transparent bg-gradient-brand p-5 text-primary-foreground shadow-soft sm:max-w-sm">
-        <p className="text-sm opacity-90">{t("walletLive.available" as TKey)}</p>
-        <p className="mt-3 font-display text-2xl font-bold">
-          {summaryQ.data === undefined ? "-" : <MoneyText value={summaryQ.data} smallPrefix />}
-        </p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="min-w-0 rounded-2xl border border-transparent bg-gradient-brand p-5 text-primary-foreground shadow-soft">
+          <p className="text-sm opacity-90">{t("walletLive.available" as TKey)}</p>
+          <p className="mt-3 font-display text-xl font-bold sm:text-2xl">
+            {summaryQ.data === undefined ? "-" : <MoneyText value={summaryQ.data} smallPrefix />}
+          </p>
+          <p className="mt-1 text-xs opacity-90">{t("walletAvailableHelp")}</p>
+        </div>
+        <StatCard label={t("inEscrow")} help={t("balance")} value={overviewQ.data?.inEscrow} />
+        <StatCard
+          label={t("walletSpent")}
+          help={
+            <>
+              {t("fee")}:{" "}
+              {overviewQ.data === undefined ? "-" : <MoneyText value={overviewQ.data.fee} />}
+            </>
+          }
+          value={overviewQ.data?.spent}
+        />
+        <StatCard
+          label={t("returned")}
+          help={t("walletReturnedHelp")}
+          value={overviewQ.data?.returned}
+        />
       </div>
 
       <Panel className="space-y-4">

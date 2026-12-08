@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest"
 import {
   WalletFailure,
   createBrandWith,
   fetchBrandDeposits,
+  fetchWalletOverview,
   fetchWalletStatement,
   fetchWalletSummary,
   getMyBrandId,
@@ -148,4 +148,34 @@ describe("wallet translations", () => {
       expect((dict as any)[`walletLive.status.${status}`]).toBeDefined()
     },
   )
+})
+
+describe("fetchWalletOverview", () => {
+  it("maps the returned row to numbers", async () => {
+    const sb = rpcClient({
+      data: [
+        { available: "25000", in_escrow: 500000, total_funded: 1500000, spent: 40000, fee: 6000, returned: 960000 },
+      ],
+      error: null,
+    })
+    await expect(fetchWalletOverview(sb, "b1")).resolves.toEqual({
+      available: 25000,
+      inEscrow: 500000,
+      totalFunded: 1500000,
+      spent: 40000,
+      fee: 6000,
+      returned: 960000,
+    })
+    expect(sb.rpc).toHaveBeenCalledWith("brand_wallet_overview", { p_brand_id: "b1" })
+  })
+
+  it("fails when no row comes back", async () => {
+    const sb = rpcClient({ data: [], error: null })
+    await expect(fetchWalletOverview(sb, "b1")).rejects.toMatchObject({ reason: "unknown" })
+  })
+
+  it("maps a refusal to notAllowed", async () => {
+    const sb = rpcClient({ data: null, error: { code: "42501", message: "x" } })
+    await expect(fetchWalletOverview(sb, "b1")).rejects.toMatchObject({ reason: "notAllowed" })
+  })
 })

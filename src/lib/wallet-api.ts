@@ -97,3 +97,49 @@ export async function fetchBrandDeposits(
   if (error) throw toFailure(error)
   return data ?? []
 }
+
+export interface WalletOverviewFigures {
+  available: number
+  inEscrow: number
+  totalFunded: number
+  spent: number
+  fee: number
+  returned: number
+}
+
+// The generated database types do not know this function yet. Until they are
+// regenerated, this local type describes exactly what it returns.
+type OverviewRow = {
+  available: number | string
+  in_escrow: number | string
+  total_funded: number | string
+  spent: number | string
+  fee: number | string
+  returned: number | string
+}
+
+/** Escrow, spent, fee and returned figures, read from the ledger. */
+export async function fetchWalletOverview(
+  sb: Client,
+  brandId: string,
+): Promise<WalletOverviewFigures> {
+  const { data, error } = await (
+    sb as unknown as {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: OverviewRow[] | null; error: unknown }>
+    }
+  ).rpc("brand_wallet_overview", { p_brand_id: brandId })
+  if (error) throw toFailure(error)
+  const r = data?.[0]
+  if (!r) throw new WalletFailure("unknown")
+  return {
+    available: Number(r.available),
+    inEscrow: Number(r.in_escrow),
+    totalFunded: Number(r.total_funded),
+    spent: Number(r.spent),
+    fee: Number(r.fee),
+    returned: Number(r.returned),
+  }
+}
