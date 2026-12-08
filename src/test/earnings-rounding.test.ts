@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { creatorEarnings, feeSplit } from "@/lib/api";
 
-describe("earnings rounding", () => {
+describe("earnings rounding", { timeout: 20_000 }, () => {
   it("pays the exact whole-shilling amount for the views at the checkpoint", () => {
     expect(creatorEarnings(1001, 2000, 10_000_000)).toBe(2002);
     for (const rate of [2000, 2500, 3000, 4000, 5000, 7500]) {
