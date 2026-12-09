@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   fetchCampaignHeader: vi.fn(),
   fetchApplicants: vi.fn(),
   fetchSubmissions: vi.fn(),
+  fetchCampaignOverview: vi.fn(),
+  fetchCampaignAccruals: vi.fn(),
 }))
 
 vi.mock("@/lib/supabase", () => ({
@@ -15,7 +17,20 @@ vi.mock("@/lib/supabase", () => ({
 }))
 vi.mock("@/lib/campaign-detail-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/campaign-detail-api")>()
-  return { ...actual, ...m }
+  return {
+    ...actual,
+    fetchCampaignHeader: m.fetchCampaignHeader,
+    fetchApplicants: m.fetchApplicants,
+    fetchSubmissions: m.fetchSubmissions,
+  }
+})
+vi.mock("@/lib/campaign-overview-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/campaign-overview-api")>()
+  return {
+    ...actual,
+    fetchCampaignOverview: m.fetchCampaignOverview,
+    fetchCampaignAccruals: m.fetchCampaignAccruals,
+  }
 })
 
 import { LiveCampaignDetail } from "@/components/biboh/LiveCampaignDetail"
@@ -103,10 +118,53 @@ const submissions = [
   },
 ]
 
+const overview = {
+  funded: true,
+  closed: false,
+  budget: 1000000,
+  inEscrow: 900000,
+  spent: 100000,
+  fee: 15000,
+  net: 85000,
+  verifiedViews: 40000,
+  heldCount: 1,
+  flaggedCount: 0,
+  releasedCount: 1,
+  reversedCount: 0,
+  returned: 0,
+}
+
+const accruals = [
+  {
+    accrualId: "x1",
+    creatorId: "u1",
+    views: 25000,
+    gross: 62500,
+    fee: 9375,
+    net: 53125,
+    status: "released",
+    releaseAt: "2026-12-01T10:00:00Z",
+    flagReason: null,
+  },
+  {
+    accrualId: "x2",
+    creatorId: "u2",
+    views: 12000,
+    gross: 30000,
+    fee: 4500,
+    net: 25500,
+    status: "mystery",
+    releaseAt: "2026-12-02T10:00:00Z",
+    flagReason: null,
+  },
+]
+
 function ready() {
   m.fetchCampaignHeader.mockResolvedValue(header)
   m.fetchApplicants.mockResolvedValue(applicants)
   m.fetchSubmissions.mockResolvedValue(submissions)
+  m.fetchCampaignOverview.mockResolvedValue(overview)
+  m.fetchCampaignAccruals.mockResolvedValue(accruals)
 }
 
 beforeEach(() => {
@@ -160,15 +218,62 @@ describe("LiveCampaignDetail", () => {
     expect(links[0]!.getAttribute("rel")).toContain("noopener")
   })
 
-  it("says results and payments are coming soon", async () => {
+  it("results tab shows the ledger figures and a row per accrual", async () => {
     ready()
     setup()
-    await screen.findByText("Zuri Launch")
+    await screen.findByText("Amina Juma")
 
     fireEvent.click(screen.getByRole("tab", { name: en("tabResults") }))
-    expect(screen.getByText(en("detailLive.resultsPaymentsSoon"))).toBeTruthy()
+
+    expect((await screen.findAllByText(en("earningsBeforeFee"))).length).toBeGreaterThan(0)
+    expect(screen.getByText("Amina Juma")).toBeTruthy()
+    expect(screen.getByText(en("overviewLive.status.released"))).toBeTruthy()
+    expect(screen.getByText(en("overviewLive.status.other"))).toBeTruthy()
+    expect(screen.queryByText("mystery")).toBeNull()
+    expect(m.fetchCampaignOverview).toHaveBeenCalledWith(expect.anything(), "c1")
+    expect(m.fetchCampaignAccruals).toHaveBeenCalledWith(expect.anything(), "c1")
+  })
+
+  it("payments tab shows where the budget stands and the release status", async () => {
+    ready()
+    setup()
+    await screen.findByText("Amina Juma")
+
     fireEvent.click(screen.getByRole("tab", { name: en("tabPayments") }))
-    expect(screen.getByText(en("detailLive.resultsPaymentsSoon"))).toBeTruthy()
+
+    expect(await screen.findByText(en("overviewLive.moneyFlow"))).toBeTruthy()
+    expect(screen.getByText(en("overviewLive.funded"))).toBeTruthy()
+    expect(screen.getByText(en("overviewLive.holdNote"))).toBeTruthy()
+    expect(screen.getByText(en("overviewLive.status.released"))).toBeTruthy()
+  })
+
+  it("says so on results and payments when the campaign is not funded", async () => {
+    ready()
+    m.fetchCampaignOverview.mockResolvedValue({ ...overview, funded: false })
+    setup()
+    await screen.findByText("Amina Juma")
+
+    fireEvent.click(screen.getByRole("tab", { name: en("tabResults") }))
+    expect(await screen.findByText(en("overviewLive.notFundedBody"))).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("tab", { name: en("tabPayments") }))
+    expect(await screen.findByText(en("overviewLive.notFundedBody"))).toBeTruthy()
+  })
+
+  it("shows a friendly error with a retry that works when the figures fail", async () => {
+    ready()
+    m.fetchCampaignOverview.mockRejectedValue(new Error("campaign_overview_load_failed"))
+    setup()
+    await screen.findByText("Amina Juma")
+
+    fireEvent.click(screen.getByRole("tab", { name: en("tabResults") }))
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe(en("walletLive.errUnknown"))
+    expect(screen.queryByText("campaign_overview_load_failed")).toBeNull()
+
+    m.fetchCampaignOverview.mockResolvedValue(overview)
+    fireEvent.click(screen.getByRole("button", { name: en("walletLive.retry") }))
+    expect((await screen.findAllByText(en("earningsBeforeFee"))).length).toBeGreaterThan(0)
   })
 
   it("shows not-found when the campaign is not visible and loads nothing else", async () => {
@@ -178,6 +283,8 @@ describe("LiveCampaignDetail", () => {
     expect(await screen.findByText(en("notFound"))).toBeTruthy()
     expect(m.fetchApplicants).not.toHaveBeenCalled()
     expect(m.fetchSubmissions).not.toHaveBeenCalled()
+    expect(m.fetchCampaignOverview).not.toHaveBeenCalled()
+    expect(m.fetchCampaignAccruals).not.toHaveBeenCalled()
   })
 
   it("renders in Swahili", async () => {
@@ -186,5 +293,8 @@ describe("LiveCampaignDetail", () => {
 
     expect(await screen.findByText("Zuri Launch")).toBeTruthy()
     expect(screen.getAllByText(sw("detailLive.actionsSoon")).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole("tab", { name: sw("tabPayments") }))
+    expect(await screen.findByText(sw("overviewLive.moneyFlow"))).toBeTruthy()
   })
 })

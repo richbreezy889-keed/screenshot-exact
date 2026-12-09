@@ -511,6 +511,17 @@ export const dict = {
     en: "Creators who apply to your campaigns appear on each campaign's page.",
     sw: "Watayarishi wanaoomba kampeni zako wanaonekana kwenye ukurasa wa kila kampeni.",
   },
+  "overviewLive.status.held": { en: "Held", sw: "Imeshikiliwa" },
+  "overviewLive.status.flagged": { en: "Flagged", sw: "Imewekewa alama" },
+  "overviewLive.status.released": { en: "Released", sw: "Imeachiliwa" },
+  "overviewLive.status.reversed": { en: "Reversed", sw: "Imerudishwa" },
+  "overviewLive.status.void": { en: "Void", sw: "Imebatilishwa" },
+  "overviewLive.status.other": { en: "Other", sw: "Nyingine" },
+  "overviewLive.colRelease": { en: "Release date", sw: "Tarehe ya kuachiliwa" },
+  "overviewLive.moneyFlow": { en: "Where the budget stands", sw: "Hali ya bajeti" },
+  "overviewLive.funded": { en: "Funded budget", sw: "Bajeti iliyofadhiliwa" },
+  "overviewLive.holdNote": { en: "Earnings are held for review before they are released to creators.", sw: "Mapato yanashikiliwa kwa ukaguzi kabla ya kuachiliwa kwa watayarishi." },
+  "overviewLive.notFundedBody": { en: "This campaign has not been funded yet, so there are no figures to show.", sw: "Kampeni hii bado haijafadhiliwa, kwa hiyo hakuna takwimu za kuonyesha." },
 } as const;
 
 export type TKey = keyof typeof dict;
