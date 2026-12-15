@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { AppProvider } from "@/lib/i18n"
+import { AppProvider, dict } from "@/lib/i18n"
 
 const m = vi.hoisted(() => ({
   getMyBrandId: vi.fn(),
@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   fetchWalletSummary: vi.fn(),
   fetchWalletStatement: vi.fn(),
   fetchBrandDeposits: vi.fn(),
+  fetchWalletOverview: vi.fn(),
 }))
 
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }))
@@ -76,15 +77,25 @@ const depositRows = [
   },
 ]
 
+const overviewFigures = {
+  available: 25000,
+  inEscrow: 500000,
+  totalFunded: 1500000,
+  spent: 40000,
+  fee: 6000,
+  returned: 960000,
+}
 function brandReady() {
   m.getMyBrandId.mockResolvedValue("b1")
   m.fetchWalletSummary.mockResolvedValue(25000)
   m.fetchWalletStatement.mockResolvedValue(statementRows)
   m.fetchBrandDeposits.mockResolvedValue(depositRows)
+  m.fetchWalletOverview.mockResolvedValue(overviewFigures)
 }
 
 beforeEach(() => {
   Object.values(m).forEach((fn) => fn.mockReset())
+  m.fetchWalletOverview.mockResolvedValue(overviewFigures)
 })
 afterEach(cleanup)
 
@@ -171,5 +182,14 @@ describe("LiveWallet", () => {
     expect(await screen.findByText("Salio linalopatikana")).toBeTruthy()
     expect(screen.getByText("Taarifa ya akaunti")).toBeTruthy()
     expect(screen.getByText("Kuweka pesa kunakuja hivi karibuni")).toBeTruthy()
+  })
+    it("shows escrow, spent and returned figures from the overview", async () => {
+    brandReady()
+    setup()
+
+    expect(await screen.findByText((dict as any)["inEscrow"].en)).toBeTruthy()
+    expect(screen.getByText((dict as any)["walletSpent"].en)).toBeTruthy()
+    expect(screen.getByText((dict as any)["returned"].en)).toBeTruthy()
+    expect(m.fetchWalletOverview).toHaveBeenCalledWith(expect.anything(), "b1")
   })
 })

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { CalendarDays, ExternalLink, Film, MapPin, Star } from "lucide-react"
 import { useApp, dict, type TKey } from "@/lib/i18n"
@@ -11,8 +11,24 @@ import {
   type ApplicantView,
   type SubmissionView,
 } from "@/lib/campaign-detail-api"
+import {
+  fetchCampaignAccruals,
+  fetchCampaignOverview,
+  type AccrualView,
+  type CampaignOverviewFigures,
+} from "@/lib/campaign-overview-api"
 import { formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Progress } from "@/components/ui/progress"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { ListState, MoneyText, Panel, ViewsText } from "@/components/biboh/primitives"
 
 type Tab = "applicants" | "content" | "results" | "payments"
@@ -38,12 +54,68 @@ function campaignStatus(t: (k: TKey) => string, status: string): string {
   return key in dict ? t(key as TKey) : t("campaignsLive.status.other" as TKey)
 }
 
+function accrualStatus(t: (k: TKey) => string, status: string): string {
+  const key = `overviewLive.status.${status}`
+  return key in dict ? t(key as TKey) : t("overviewLive.status.other" as TKey)
+}
+
 function cap(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : ""
 }
 
 function Badge({ children }: { children: string }) {
   return <span className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs">{children}</span>
+}
+
+function Stat({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-2xl border bg-secondary/40 p-4">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 font-display text-lg font-bold">{children}</p>
+    </div>
+  )
+}
+
+/** Shows loading, error with retry, or "not funded" instead of the figures. */
+function FiguresGate({
+  loading,
+  failed,
+  funded,
+  onRetry,
+  children,
+}: {
+  loading: boolean
+  failed: boolean
+  funded: boolean | undefined
+  onRetry: () => void
+  children: ReactNode
+}) {
+  const { t } = useApp()
+  if (failed) {
+    return (
+      <div className="space-y-3">
+        <p role="alert" className="text-sm text-destructive">
+          {t("walletLive.errUnknown" as TKey)}
+        </p>
+        <Button type="button" variant="outline" onClick={onRetry}>
+          {t("walletLive.retry" as TKey)}
+        </Button>
+      </div>
+    )
+  }
+  if (loading || funded === undefined) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {t("walletLive.loading" as TKey)}
+      </p>
+    )
+  }
+  if (!funded) {
+    return (
+      <p className="text-sm text-muted-foreground">{t("overviewLive.notFundedBody" as TKey)}</p>
+    )
+  }
+  return <>{children}</>
 }
 
 function ApplicantCard({ a }: { a: ApplicantView }) {
@@ -164,6 +236,137 @@ function SubmissionCard({ s }: { s: SubmissionView }) {
   )
 }
 
+function ResultsTab({
+  overview,
+  accruals,
+  names,
+}: {
+  overview: CampaignOverviewFigures
+  accruals: AccrualView[]
+  names: Map<string, string>
+}) {
+  const { t } = useApp()
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label={t("earningsBeforeFee")}>
+          <MoneyText value={overview.spent} />
+        </Stat>
+        <Stat label={t("bibohFee")}>
+          <MoneyText value={overview.fee} className="text-accent" />
+        </Stat>
+        <Stat label={t("netToCreator")}>
+          <MoneyText value={overview.net} className="text-success" />
+        </Stat>
+        <Stat label={t("verifiedViews")}>
+          <ViewsText value={overview.verifiedViews} />
+        </Stat>
+      </div>
+
+      {accruals.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("emptyResults")}</p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="text-xs">{t("creator")}</TableHead>
+                <TableHead className="text-right text-xs">{t("checkpointViews")}</TableHead>
+                <TableHead className="text-right text-xs">{t("earningsBeforeFee")}</TableHead>
+                <TableHead className="text-xs">{t("walletLive.colStatus" as TKey)}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {accruals.map((a) => (
+                <TableRow key={a.accrualId}>
+                  <TableCell className="font-medium">{names.get(a.creatorId) || "-"}</TableCell>
+                  <TableCell className="text-right">
+                    <ViewsText value={a.views} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <MoneyText value={a.gross} className="font-medium" />
+                  </TableCell>
+                  <TableCell>
+                    <Badge>{accrualStatus(t, a.status)}</Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PaymentsTab({
+  overview,
+  accruals,
+  names,
+}: {
+  overview: CampaignOverviewFigures
+  accruals: AccrualView[]
+  names: Map<string, string>
+}) {
+  const { t, lang } = useApp()
+  return (
+    <div className="space-y-4">
+      <h3 className="font-semibold">{t("overviewLive.moneyFlow" as TKey)}</h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Stat label={t("overviewLive.funded" as TKey)}>
+          <MoneyText value={overview.budget} />
+        </Stat>
+        <Stat label={t("inEscrow")}>
+          <MoneyText value={overview.inEscrow} className="text-success" />
+        </Stat>
+        <Stat label={t("netToCreator")}>
+          <MoneyText value={overview.net} />
+        </Stat>
+        <Stat label={t("bibohFee")}>
+          <MoneyText value={overview.fee} className="text-accent" />
+        </Stat>
+        <Stat label={t("returned")}>
+          <MoneyText value={overview.returned} />
+        </Stat>
+      </div>
+      <p className="text-xs text-muted-foreground">{t("overviewLive.holdNote" as TKey)}</p>
+
+      {accruals.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("emptyPayments")}</p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="text-xs">{t("creator")}</TableHead>
+                <TableHead className="text-right text-xs">{t("netToCreator")}</TableHead>
+                <TableHead className="text-xs">{t("overviewLive.colRelease" as TKey)}</TableHead>
+                <TableHead className="text-xs">{t("walletLive.colStatus" as TKey)}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {accruals.map((a) => (
+                <TableRow key={a.accrualId}>
+                  <TableCell className="font-medium">{names.get(a.creatorId) || "-"}</TableCell>
+                  <TableCell className="text-right">
+                    <MoneyText value={a.net} className="font-medium" />
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatDate(a.releaseAt, lang)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge>{accrualStatus(t, a.status)}</Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function LiveCampaignDetail({ id }: { id: string }) {
   const { t, lang } = useApp()
   const [tab, setTab] = useState<Tab>("applicants")
@@ -188,8 +391,35 @@ export function LiveCampaignDetail({ id }: { id: string }) {
     retry: 1,
     queryFn: () => fetchSubmissions(getSupabase(), id),
   })
+  const overviewQ = useQuery({
+    queryKey: ["campaignDetail", "overview", id],
+    enabled: !!header,
+    retry: 1,
+    queryFn: () => fetchCampaignOverview(getSupabase(), id),
+  })
+  const accrualsQ = useQuery({
+    queryKey: ["campaignDetail", "accruals", id],
+    enabled: !!header,
+    retry: 1,
+    queryFn: () => fetchCampaignAccruals(getSupabase(), id),
+  })
 
   const approved = (applicantsQ.data ?? []).filter((a) => a.status === "approved").length
+  const overview = overviewQ.data
+  const accruals = accrualsQ.data ?? []
+  const figuresFailed = overviewQ.isError || accrualsQ.isError
+  const figuresLoading = overviewQ.isLoading || accrualsQ.isLoading
+  const retryFigures = () => {
+    void overviewQ.refetch()
+    void accrualsQ.refetch()
+  }
+  const names = new Map<string, string>(
+    (applicantsQ.data ?? []).map((a) => [a.creatorId, a.name || a.handle] as [string, string]),
+  )
+  const usedPct =
+    overview && overview.budget > 0
+      ? Math.min(100, Math.round((overview.spent / overview.budget) * 100))
+      : 0
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -230,6 +460,22 @@ export function LiveCampaignDetail({ id }: { id: string }) {
                 <span className="font-semibold">{approved}</span> {t("approvedOf")}{" "}
                 {header.creators_needed} {t("needed")}
               </p>
+              {overview &&
+                (overview.funded ? (
+                  <div className="space-y-1.5">
+                    <Progress
+                      value={usedPct}
+                      aria-label={`${usedPct}% ${t("budgetUsed")}`}
+                      className="h-2"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {usedPct}% {t("budgetUsed")} · <ViewsText value={overview.verifiedViews} />{" "}
+                      {t("verifiedViews").toLowerCase()}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{t("notFunded")}</p>
+                ))}
             </Panel>
 
             <Panel className="space-y-4">
@@ -304,10 +550,28 @@ export function LiveCampaignDetail({ id }: { id: string }) {
                 </div>
               )}
 
-              {(tab === "results" || tab === "payments") && (
-                <p className="text-sm text-muted-foreground">
-                  {t("detailLive.resultsPaymentsSoon" as TKey)}
-                </p>
+              {tab === "results" && (
+                <FiguresGate
+                  loading={figuresLoading}
+                  failed={figuresFailed}
+                  funded={overview?.funded}
+                  onRetry={retryFigures}
+                >
+                  {overview && <ResultsTab overview={overview} accruals={accruals} names={names} />}
+                </FiguresGate>
+              )}
+
+              {tab === "payments" && (
+                <FiguresGate
+                  loading={figuresLoading}
+                  failed={figuresFailed}
+                  funded={overview?.funded}
+                  onRetry={retryFigures}
+                >
+                  {overview && (
+                    <PaymentsTab overview={overview} accruals={accruals} names={names} />
+                  )}
+                </FiguresGate>
               )}
             </Panel>
           </>
